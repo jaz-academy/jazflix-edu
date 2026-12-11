@@ -44,6 +44,14 @@ export default function CleanVideoPlayer({
   const videoRef = useRef(null);
   const containerRef = useRef(null);
   const controlsTimeoutRef = useRef(null);
+  const playBtnRef = useRef(null);
+  const topBackLinkRef = useRef(null);
+  const embedSwitchBtnRef = useRef(null);
+  const playerSwitchBtnRef = useRef(null);
+  const errorEmbedBtnRef = useRef(null);
+  const speedBtnRef = useRef(null);
+  const speedMenuRef = useRef(null);
+  const pendingFocusTargetRef = useRef(null);
 
   const isDrive =
     videoUrl &&
@@ -77,17 +85,74 @@ export default function CleanVideoPlayer({
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
 
-  // Auto-hide controls timer
+  // Auto-hide controls timer (5s agar nyaman navigasi D-Pad di TV)
   const resetControlsTimeout = useCallback(() => {
     setShowControls(true);
     if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
-    if (isPlaying) {
+    if (isPlaying && !showSpeedMenu) {
       controlsTimeoutRef.current = setTimeout(() => {
         setShowControls(false);
         setShowSpeedMenu(false);
-      }, 3500);
+        // Lepas fokus dari tombol tersembunyi agar penekanan D-Pad berikutnya membangunkan UI
+        if (
+          document.activeElement &&
+          containerRef.current?.contains(document.activeElement)
+        ) {
+          document.activeElement.blur();
+        }
+      }, 5000);
     }
-  }, [isPlaying]);
+  }, [isPlaying, showSpeedMenu]);
+
+  // Sinkronkan timer auto-hide saat status play/pause atau speed menu berubah
+  useEffect(() => {
+    if (showControls) {
+      resetControlsTimeout();
+    }
+    return () => {
+      if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current);
+    };
+  }, [isPlaying, showSpeedMenu, showControls, resetControlsTimeout]);
+
+  // Eksekusi fokus tertunda tepat setelah React menghapus atribut inert saat kontrol muncul
+  useEffect(() => {
+    if (showControls && pendingFocusTargetRef.current) {
+      const target = pendingFocusTargetRef.current;
+      pendingFocusTargetRef.current = null;
+      if (target === "top") {
+        (embedSwitchBtnRef.current || topBackLinkRef.current || playBtnRef.current)?.focus();
+      } else if (target === "bottom") {
+        playBtnRef.current?.focus();
+      }
+    }
+  }, [showControls]);
+
+  // Auto-fokus elemen yang tepat saat mode player / error / speed menu berubah
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      if (playerMode === "embed") {
+        playerSwitchBtnRef.current?.focus();
+      } else if (hasError) {
+        errorEmbedBtnRef.current?.focus();
+      } else if (
+        typeof document !== "undefined" &&
+        document.documentElement.classList.contains("tv-mode") &&
+        (!document.activeElement || document.activeElement === document.body)
+      ) {
+        playBtnRef.current?.focus();
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [playerMode, hasError]);
+
+  useEffect(() => {
+    if (showSpeedMenu && speedMenuRef.current) {
+      const activeSpeedBtn =
+        speedMenuRef.current.querySelector('[data-active="true"]') ||
+        speedMenuRef.current.querySelector("button");
+      activeSpeedBtn?.focus();
+    }
+  }, [showSpeedMenu]);
 
   // Handle Play / Pause
   const togglePlay = useCallback(() => {
@@ -194,6 +259,7 @@ export default function CleanVideoPlayer({
       videoRef.current.playbackRate = rate;
     }
     setShowSpeedMenu(false);
+    requestAnimationFrame(() => speedBtnRef.current?.focus());
   };
 
   // Sync fullscreen change event
@@ -229,23 +295,158 @@ export default function CleanVideoPlayer({
     };
   }, []);
 
-  // Keyboard & TV Remote Control Shortcuts
+  // Keyboard & TV Remote Control Shortcuts (Terintegrasi penuh dengan TVNavigationProvider D-Pad)
   useEffect(() => {
+    const handleBackAction = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (showSpeedMenu) {
+        setShowSpeedMenu(false);
+        requestAnimationFrame(() => speedBtnRef.current?.focus());
+      } else if (document.fullscreenElement) {
+        toggleFullscreen();
+      } else if (backUrl) {
+        router.push(backUrl);
+      } else {
+        router.back();
+      }
+    };
+
     const handleKeyDown = (e) => {
-      if (["input", "textarea"].includes(document.activeElement?.tagName?.toLowerCase())) {
+      const activeEl = document.activeElement;
+      const activeTag = activeEl?.tagName?.toLowerCase();
+      if (activeTag === "textarea" || (activeTag === "input" && activeEl?.type !== "range")) {
         return;
       }
+
       const key = e.key ? e.key.toLowerCase() : "";
       const keyCode = e.keyCode;
+      const isArrow = ["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key);
+      const isEnterOrSelect =
+        key === "enter" || key === "select" || keyCode === 13 || keyCode === 23;
+      const isBack =
+        key === "escape" || key === "goback" || keyCode === 4 || keyCode === 27;
 
+      // 1. Tombol Back / Escape selalu ditangani terlebih dahulu
+      if (isBack) {
+        handleBackAction(e);
+        return;
+      }
+
+      // 2. Pada mode Embed atau Error Modal: jangan bajak D-Pad / Enter agar semua tombol (Kembali, Download, Player, Buka Mode Embed) bisa diklik normal
+      if (playerMode === "embed" || hasError) {
+        if ((key === "select" || keyCode === 23) && activeEl && activeEl !== document.body) {
+          e.preventDefault();
+          activeEl.click();
+        }
+        return;
+      }
+
+      const isInteractiveFocused = Boolean(
+        activeEl &&
+          activeEl !== document.body &&
+          activeEl !== videoRef.current &&
+          activeEl.matches(
+            'a, button, input, select, textarea, [role="button"], [role="slider"], [tabindex="0"]'
+          )
+      );
+      const isScrubberFocused = activeEl?.getAttribute("data-tv-scrubber") === "true";
+
+      // 3. Saat kontrol player sedang tersembunyi (mode layar penuh menonton)
+      if (!showControls) {
+        if (key === "arrowup") {
+          e.preventDefault();
+          pendingFocusTargetRef.current = "top";
+          resetControlsTimeout();
+          return;
+        }
+        if (key === "arrowdown") {
+          e.preventDefault();
+          pendingFocusTargetRef.current = "bottom";
+          resetControlsTimeout();
+          return;
+        }
+        if (key === "arrowleft") {
+          e.preventDefault();
+          skipTime(-10);
+          return;
+        }
+        if (key === "arrowright") {
+          e.preventDefault();
+          skipTime(10);
+          return;
+        }
+        if (isEnterOrSelect || key === " ") {
+          e.preventDefault();
+          togglePlay();
+          return;
+        }
+      }
+
+      // 4. Saat kontrol player TERLIHAT: perpanjang timer auto-hide setiap kali D-Pad ditekan
+      if (isArrow || isEnterOrSelect) {
+        resetControlsTimeout();
+      }
+
+      // 5. Jika user sedang fokus di tombol / link (Download, Embed, Kembali, Play, Speed, Fullscreen, dll)
+      if (isInteractiveFocused) {
+        // Khusus Scrubber bar: Kiri/Kanan untuk seek 10 detik, Enter untuk play/pause, Atas/Bawah bebas pindah ke Top/Bottom bar
+        if (isScrubberFocused) {
+          if (key === "arrowleft") {
+            e.preventDefault();
+            skipTime(-10);
+            return;
+          }
+          if (key === "arrowright") {
+            e.preventDefault();
+            skipTime(10);
+            return;
+          }
+          if (isEnterOrSelect || key === " ") {
+            e.preventDefault();
+            togglePlay();
+            return;
+          }
+          return;
+        }
+
+        // Untuk tombol/link biasa: JANGAN bajak Arrow keys (biarkan TVNavigationProvider pindah fokus)
+        // dan JANGAN bajak Enter (biarkan klik tombol/link bekerja native!)
+        if (isArrow) {
+          return;
+        }
+        if (key === "select" || keyCode === 23) {
+          e.preventDefault();
+          activeEl.click();
+          return;
+        }
+        if (key === "enter" || keyCode === 13) {
+          return;
+        }
+      }
+
+      // 6. Jika belum ada tombol yang difokuskan saat kontrol terlihat:
+      // Arrow keys langsung diteruskan ke TVNavigationProvider untuk memfokuskan tombol kontrol
+      if (isArrow) {
+        return;
+      }
+
+      // 7. Shortcut media remote & keyboard desktop (tidak mengganggu navigasi tombol)
       switch (key) {
         case " ":
         case "k":
+        case "mediaplaypause":
+          if (!isInteractiveFocused || key !== " ") {
+            e.preventDefault();
+            togglePlay();
+          }
+          break;
         case "enter":
         case "select":
-        case "mediaplaypause":
-          e.preventDefault();
-          togglePlay();
+          if (!isInteractiveFocused) {
+            e.preventDefault();
+            togglePlay();
+          }
           break;
         case "mediaplay":
           e.preventDefault();
@@ -256,13 +457,11 @@ export default function CleanVideoPlayer({
           e.preventDefault();
           if (videoRef.current && !videoRef.current.paused) togglePlay();
           break;
-        case "arrowleft":
         case "j":
         case "mediarewind":
           e.preventDefault();
           skipTime(-10);
           break;
-        case "arrowright":
         case "l":
         case "mediafastforward":
           e.preventDefault();
@@ -276,55 +475,26 @@ export default function CleanVideoPlayer({
           e.preventDefault();
           toggleMute();
           break;
-        case "arrowup":
-          e.preventDefault();
-          setVolume((v) => {
-            const nv = Math.min(1, v + 0.1);
-            if (videoRef.current) videoRef.current.volume = nv;
-            return nv;
-          });
-          break;
-        case "arrowdown":
-          e.preventDefault();
-          setVolume((v) => {
-            const nv = Math.max(0, v - 0.1);
-            if (videoRef.current) videoRef.current.volume = nv;
-            return nv;
-          });
-          break;
-        case "escape":
-        case "goback":
-          e.preventDefault();
-          if (showSpeedMenu) {
-            setShowSpeedMenu(false);
-          } else if (document.fullscreenElement) {
-            toggleFullscreen();
-          } else if (backUrl) {
-            router.push(backUrl);
-          } else {
-            router.back();
-          }
-          break;
         default:
-          if (keyCode === 4) {
-            // Android TV Back button
-            e.preventDefault();
-            if (showSpeedMenu) {
-              setShowSpeedMenu(false);
-            } else if (document.fullscreenElement) {
-              toggleFullscreen();
-            } else if (backUrl) {
-              router.push(backUrl);
-            } else {
-              router.back();
-            }
-          }
           break;
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [togglePlay, showSpeedMenu, backUrl, router, skipTime, toggleMute]);
+
+    // Pasang di document agar berjalan sebelum listener window di TVNavigationProvider
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [
+    togglePlay,
+    showSpeedMenu,
+    showControls,
+    playerMode,
+    hasError,
+    backUrl,
+    router,
+    skipTime,
+    toggleMute,
+    resetControlsTimeout,
+  ]);
 
   // Video Time Update & Buffer
   const onTimeUpdate = () => {
@@ -362,6 +532,7 @@ export default function CleanVideoPlayer({
     <div
       ref={containerRef}
       onMouseMove={resetControlsTimeout}
+      onFocusCapture={resetControlsTimeout}
       onClick={handleTap}
       className="w-full h-screen bg-black overflow-hidden relative select-none flex flex-col justify-between"
     >
@@ -372,7 +543,7 @@ export default function CleanVideoPlayer({
           <div className="absolute top-4 left-4 right-4 z-50 flex items-center justify-between gap-2">
             <Link
               href={backUrl}
-              className="px-3.5 py-2 bg-black/80 hover:bg-black text-white rounded-xl text-xs backdrop-blur-md flex items-center gap-2 border border-zinc-800 transition flex-shrink-0"
+              className="tv-focusable px-3.5 py-2 bg-black/80 hover:bg-black text-white rounded-xl text-xs backdrop-blur-md flex items-center gap-2 border border-zinc-800 transition flex-shrink-0 outline-none focus:ring-2 focus:ring-red-500"
             >
               <i className="fa-solid fa-arrow-left" />
               <span>Kembali</span>
@@ -385,7 +556,7 @@ export default function CleanVideoPlayer({
                   target="_blank"
                   rel="noopener noreferrer"
                   download={!isDrive}
-                  className="px-3.5 py-2 bg-black/80 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs backdrop-blur-md flex items-center gap-1.5 border border-zinc-800 transition shadow-sm"
+                  className="tv-focusable px-3.5 py-2 bg-black/80 hover:bg-zinc-800 text-zinc-300 hover:text-white rounded-xl text-xs backdrop-blur-md flex items-center gap-1.5 border border-zinc-800 transition shadow-sm outline-none focus:ring-2 focus:ring-red-500"
                   title={isDrive ? "Buka file di Google Drive / Download di tab baru" : "Download Video"}
                 >
                   <i className="fa-solid fa-download text-[11px] text-emerald-400" />
@@ -393,8 +564,14 @@ export default function CleanVideoPlayer({
                 </a>
               )}
               <button
-                onClick={() => setPlayerMode("clean")}
-                className="px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-lg shadow-red-950/60 cursor-pointer"
+                ref={playerSwitchBtnRef}
+                type="button"
+                onClick={() => {
+                  setHasError(false);
+                  setIsLoading(true);
+                  setPlayerMode("clean");
+                }}
+                className="tv-focusable px-3.5 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-lg shadow-red-950/60 cursor-pointer outline-none focus:ring-2 focus:ring-white"
                 title="Ganti ke Jazflix Player"
               >
                 <i className="fa-solid fa-play text-[10px]" />
@@ -405,6 +582,7 @@ export default function CleanVideoPlayer({
 
           <iframe
             src={driveEmbedUrl}
+            tabIndex={-1}
             className="w-full h-full"
             allow="autoplay; fullscreen"
             allowFullScreen
@@ -454,8 +632,10 @@ export default function CleanVideoPlayer({
               </p>
               <div className="flex flex-wrap items-center justify-center gap-3">
                 <button
+                  ref={errorEmbedBtnRef}
+                  type="button"
                   onClick={() => setPlayerMode("embed")}
-                  className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-lg shadow-red-950/60 transition cursor-pointer flex items-center gap-2"
+                  className="tv-focusable px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-xs shadow-lg shadow-red-950/60 transition cursor-pointer flex items-center gap-2 outline-none focus:ring-2 focus:ring-white"
                 >
                   <i className="fa-solid fa-play" />
                   <span>Buka Mode Embed</span>
@@ -465,7 +645,7 @@ export default function CleanVideoPlayer({
                     href={downloadUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold transition flex items-center gap-2"
+                    className="tv-focusable px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold transition flex items-center gap-2 outline-none focus:ring-2 focus:ring-red-500"
                   >
                     <i className="fa-solid fa-download text-emerald-400" />
                     <span>Download / Buka Drive</span>
@@ -473,7 +653,7 @@ export default function CleanVideoPlayer({
                 )}
                 <Link
                   href={backUrl}
-                  className="px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition"
+                  className="tv-focusable px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold transition outline-none focus:ring-2 focus:ring-red-500"
                 >
                   Kembali
                 </Link>
@@ -495,14 +675,17 @@ export default function CleanVideoPlayer({
 
           {/* Top Bar Overlay */}
           <div
+            aria-hidden={!showControls || hasError}
+            inert={!showControls || hasError}
             className={`absolute top-0 left-0 right-0 p-4 sm:p-6 bg-gradient-to-b from-black/90 via-black/40 to-transparent z-30 transition-opacity duration-300 flex items-center justify-between gap-3 ${
-              showControls ? "opacity-100" : "opacity-0 pointer-events-none"
+              showControls && !hasError ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
           >
             <div className="flex items-center gap-3 min-w-0 mr-2">
               <Link
+                ref={topBackLinkRef}
                 href={backUrl}
-                className="px-3 py-1.5 rounded-xl bg-black/60 hover:bg-zinc-800 text-white text-xs border border-zinc-700/60 backdrop-blur-md flex items-center gap-2 transition flex-shrink-0 cursor-pointer"
+                className="tv-focusable px-3 py-1.5 rounded-xl bg-black/60 hover:bg-zinc-800 text-white text-xs border border-zinc-700/60 backdrop-blur-md flex items-center gap-2 transition flex-shrink-0 cursor-pointer outline-none focus:ring-2 focus:ring-red-500"
               >
                 <i className="fa-solid fa-arrow-left text-[11px]" />
                 <span className="hidden sm:inline">Kembali</span>
@@ -525,7 +708,7 @@ export default function CleanVideoPlayer({
                   target="_blank"
                   rel="noopener noreferrer"
                   download={!isDrive}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs border border-zinc-700/60 backdrop-blur-md transition cursor-pointer flex items-center gap-1.5 shadow-sm"
+                  className="tv-focusable px-3 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs border border-zinc-700/60 backdrop-blur-md transition cursor-pointer flex items-center gap-1.5 shadow-sm outline-none focus:ring-2 focus:ring-red-500"
                   title={isDrive ? "Buka file di Google Drive / Download di tab baru" : "Download Video"}
                 >
                   <i className="fa-solid fa-download text-[11px] text-emerald-400" />
@@ -535,8 +718,10 @@ export default function CleanVideoPlayer({
 
               {isDrive && (
                 <button
+                  ref={embedSwitchBtnRef}
+                  type="button"
                   onClick={() => setPlayerMode("embed")}
-                  className="px-3 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs border border-zinc-700/60 backdrop-blur-md transition cursor-pointer flex items-center gap-1.5"
+                  className="tv-focusable px-3 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 text-zinc-300 hover:text-white text-xs border border-zinc-700/60 backdrop-blur-md transition cursor-pointer flex items-center gap-1.5 outline-none focus:ring-2 focus:ring-red-500"
                   title="Ganti ke Mode Embed Google Drive"
                 >
                   <i className="fa-brands fa-google-drive text-[11px] text-yellow-400" />
@@ -548,13 +733,22 @@ export default function CleanVideoPlayer({
 
           {/* Bottom Player Controls Overlay */}
           <div
+            aria-hidden={!showControls || hasError}
+            inert={!showControls || hasError}
             className={`absolute bottom-0 left-0 right-0 p-4 sm:p-6 bg-gradient-to-t from-black/95 via-black/60 to-transparent z-30 transition-opacity duration-300 space-y-2 sm:space-y-3 ${
-              showControls ? "opacity-100" : "opacity-0 pointer-events-none"
+              showControls && !hasError ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
           >
-            {/* Scrubber Progress Bar */}
+            {/* Scrubber Progress Bar (D-Pad Left/Right untuk seek 10 detik) */}
             <div
-              className="relative w-full h-2.5 sm:h-3 group/progress cursor-pointer flex items-center"
+              role="slider"
+              tabIndex={0}
+              data-tv-scrubber="true"
+              aria-label="Progress pemutaran video"
+              aria-valuemin={0}
+              aria-valuemax={Math.round(duration || 0)}
+              aria-valuenow={Math.round(currentTime || 0)}
+              className="tv-focusable relative w-full h-3 sm:h-4 group/progress cursor-pointer flex items-center rounded-full px-0.5 outline-none focus:ring-2 focus:ring-red-500"
               onClick={handleSeek}
             >
               {/* Background Track */}
@@ -573,7 +767,7 @@ export default function CleanVideoPlayer({
 
               {/* Scrubber Handle */}
               <div
-                className="absolute w-3.5 h-3.5 sm:w-4 sm:h-4 bg-white rounded-full shadow-md -translate-x-1/2 scale-0 group-hover/progress:scale-100 transition-transform pointer-events-none"
+                className="absolute w-3.5 h-3.5 sm:w-4 sm:h-4 bg-white rounded-full shadow-md -translate-x-1/2 scale-0 group-hover/progress:scale-100 group-focus/progress:scale-100 transition-transform pointer-events-none"
                 style={{ left: `${duration ? (currentTime / duration) * 100 : 0}%` }}
               />
             </div>
@@ -584,8 +778,10 @@ export default function CleanVideoPlayer({
               <div className="flex items-center gap-2 sm:gap-4">
                 {/* Play/Pause */}
                 <button
+                  ref={playBtnRef}
+                  type="button"
                   onClick={togglePlay}
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-white"
+                  className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-white outline-none focus:ring-2 focus:ring-red-500"
                   title={isPlaying ? "Pause (Space)" : "Play (Space)"}
                 >
                   <i
@@ -595,8 +791,9 @@ export default function CleanVideoPlayer({
 
                 {/* 10s Rewind */}
                 <button
+                  type="button"
                   onClick={() => skipTime(-10)}
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white"
+                  className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white outline-none focus:ring-2 focus:ring-red-500"
                   title="Mundur 10 detik"
                 >
                   <i className="fa-solid fa-rotate-left text-xs sm:text-sm" />
@@ -604,8 +801,9 @@ export default function CleanVideoPlayer({
 
                 {/* 10s Fast-Forward */}
                 <button
+                  type="button"
                   onClick={() => skipTime(10)}
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white"
+                  className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white outline-none focus:ring-2 focus:ring-red-500"
                   title="Maju 10 detik"
                 >
                   <i className="fa-solid fa-rotate-right text-xs sm:text-sm" />
@@ -614,8 +812,9 @@ export default function CleanVideoPlayer({
                 {/* Volume & Mute */}
                 <div className="flex items-center gap-1.5 group/vol">
                   <button
+                    type="button"
                     onClick={toggleMute}
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white"
+                    className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white outline-none focus:ring-2 focus:ring-red-500"
                     title={isMuted ? "Unmute (M)" : "Mute (M)"}
                   >
                     <i
@@ -635,7 +834,8 @@ export default function CleanVideoPlayer({
                     step="0.05"
                     value={isMuted ? 0 : volume}
                     onChange={handleVolumeChange}
-                    className="w-14 sm:w-20 h-1 accent-red-600 bg-zinc-700 rounded-lg cursor-pointer hidden sm:block"
+                    aria-label="Volume"
+                    className="tv-focusable w-14 sm:w-20 h-1 accent-red-600 bg-zinc-700 rounded-lg cursor-pointer hidden sm:block"
                   />
                 </div>
 
@@ -652,20 +852,27 @@ export default function CleanVideoPlayer({
                 {/* Playback Speed Menu */}
                 <div className="relative">
                   <button
+                    ref={speedBtnRef}
+                    type="button"
                     onClick={() => setShowSpeedMenu(!showSpeedMenu)}
-                    className="px-2 py-1 rounded-md hover:bg-white/10 text-xs font-semibold text-zinc-300 hover:text-white transition cursor-pointer"
+                    className="tv-focusable px-2 py-1 rounded-md hover:bg-white/10 text-xs font-semibold text-zinc-300 hover:text-white transition cursor-pointer outline-none focus:ring-2 focus:ring-red-500"
                     title="Kecepatan Pemutaran"
                   >
                     {playbackRate}x
                   </button>
 
                   {showSpeedMenu && (
-                    <div className="absolute bottom-10 right-0 bg-zinc-900 border border-zinc-800 rounded-xl py-1.5 w-24 shadow-2xl z-50 text-xs flex flex-col">
+                    <div
+                      ref={speedMenuRef}
+                      className="absolute bottom-10 right-0 bg-zinc-900 border border-zinc-800 rounded-xl py-1.5 w-28 shadow-2xl z-50 text-xs flex flex-col"
+                    >
                       {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
                         <button
                           key={rate}
+                          type="button"
+                          data-active={playbackRate === rate ? "true" : "false"}
                           onClick={() => changeSpeed(rate)}
-                          className={`px-3 py-1.5 text-left hover:bg-white/10 transition cursor-pointer ${
+                          className={`tv-focusable px-3 py-1.5 text-left hover:bg-white/10 transition cursor-pointer outline-none focus:bg-red-600 focus:text-white ${
                             playbackRate === rate ? "text-red-500 font-bold" : "text-zinc-300"
                           }`}
                         >
@@ -683,7 +890,7 @@ export default function CleanVideoPlayer({
                     target="_blank"
                     rel="noopener noreferrer"
                     download={!isDrive}
-                    className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white"
+                    className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white outline-none focus:ring-2 focus:ring-red-500"
                     title={isDrive ? "Buka file di Google Drive / Download di tab baru" : "Download Video"}
                   >
                     <i className="fa-solid fa-download text-xs" />
@@ -692,8 +899,9 @@ export default function CleanVideoPlayer({
 
                 {/* Picture in Picture */}
                 <button
+                  type="button"
                   onClick={togglePiP}
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white hidden sm:flex"
+                  className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white hidden sm:flex outline-none focus:ring-2 focus:ring-red-500"
                   title="Picture in Picture"
                 >
                   <i className="fa-solid fa-up-right-from-square text-xs" />
@@ -701,8 +909,9 @@ export default function CleanVideoPlayer({
 
                 {/* Fullscreen Toggle */}
                 <button
+                  type="button"
                   onClick={toggleFullscreen}
-                  className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white"
+                  className="tv-focusable w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition cursor-pointer text-zinc-300 hover:text-white outline-none focus:ring-2 focus:ring-red-500"
                   title="Layar Penuh (F)"
                 >
                   <i

@@ -23,6 +23,7 @@ export default function MovieDetail({ movie, hasVideo = false }) {
         <div className="md:col-span-2 rounded-xl overflow-hidden shadow-xl bg-zinc-900 relative min-h-[350px] lg:min-h-[500px]">
           {youTubeId ? (
             <iframe
+              tabIndex={-1}
               className="w-full h-full object-cover"
               src={`https://www.youtube.com/embed/${youTubeId}?autoplay=1&controls=1`}
               allowFullScreen
@@ -101,8 +102,9 @@ export default function MovieDetail({ movie, hasVideo = false }) {
                     : (movie.description || (Array.isArray(movie.plot) ? movie.plot[0] : movie.plot))}
                   {(movie.description || movie.plot)?.length > 100 && (
                     <button
+                      type="button"
                       onClick={() => setShowFullPlot(!showFullPlot)}
-                      className="text-red-500 hover:text-red-400 ml-2 font-semibold text-sm cursor-pointer"
+                      className="tv-focusable text-red-500 hover:text-red-400 ml-2 font-semibold text-sm cursor-pointer rounded px-1 outline-none"
                     >
                       {showFullPlot ? "Sembunyikan" : "Selengkapnya"}
                     </button>
@@ -114,10 +116,11 @@ export default function MovieDetail({ movie, hasVideo = false }) {
 
           {/* Conditional Play Movie Button: Only show if videoUrl exists in MongoDB */}
           {hasVideo ? (
-            <Link href={`/movie/${mId}/watch`}>
-              <button className="w-full bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-semibold text-sm mt-4 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-red-900/30 transition">
-                <i className="fa-solid fa-play"></i> Play Movie
-              </button>
+            <Link
+              href={`/movie/${mId}/watch`}
+              className="tv-focusable w-full bg-red-600 hover:bg-red-700 text-white py-3 rounded-xl font-semibold text-sm mt-4 cursor-pointer flex items-center justify-center gap-2 shadow-lg shadow-red-900/30 transition outline-none"
+            >
+              <i className="fa-solid fa-play"></i> Play Movie
             </Link>
           ) : (
             <div className="w-full bg-zinc-800/60 border border-zinc-700/60 text-zinc-400 py-3 rounded-xl text-center text-xs mt-4 flex items-center justify-center gap-2">

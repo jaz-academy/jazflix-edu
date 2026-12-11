@@ -252,6 +252,7 @@ export default function TvDetail({
             {viewMode === "stream" && streamingEp?.videoUrl ? (
               <iframe
                 key={`stream-${streamingEp.seasonNumber}-${streamingEp.episodeNumber}`}
+                tabIndex={-1}
                 className="w-full h-full object-cover"
                 src={getEmbedUrl(streamingEp.videoUrl)}
                 allow="autoplay; fullscreen"
@@ -261,6 +262,7 @@ export default function TvDetail({
             ) : youTubeId ? (
               <iframe
                 key={`trailer-${youTubeId}-${selectedEpisode ? selectedEpisode.episodeNumber : "main"}`}
+                tabIndex={-1}
                 className="w-full h-full min-h-[350px] md:min-h-[480px] object-cover"
                 src={`https://www.youtube.com/embed/${youTubeId}?autoplay=1&controls=1`}
                 allow="autoplay; encrypted-media"
@@ -529,8 +531,11 @@ export default function TvDetail({
                 <div>
                   {/* Episode Still Image (Klik untuk memuat trailer & detail episode di atas) */}
                   <div
+                    role="button"
+                    tabIndex={0}
                     onClick={() => selectEpisode(ep)}
-                    className="relative w-full aspect-video bg-zinc-950 overflow-hidden cursor-pointer group/still"
+                    aria-label={`Lihat trailer dan detail Episode ${ep.episodeNumber}: ${ep.name}`}
+                    className="tv-card relative w-full aspect-video bg-zinc-950 overflow-hidden cursor-pointer group/still outline-none"
                     title={`Klik untuk lihat trailer & detail ${ep.name}`}
                   >
                     <Image
@@ -629,7 +634,7 @@ export default function TvDetail({
               <Link
                 key={item.id}
                 href={`/tv/${item.id}`}
-                className="group rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-red-500/50 transition hover:scale-105 duration-200"
+                className="tv-card group rounded-xl overflow-hidden bg-zinc-900 border border-zinc-800 hover:border-red-500/50 transition hover:scale-[1.03] duration-200 outline-none"
               >
                 <div className="aspect-[4/6] relative bg-zinc-950">
                   <Image

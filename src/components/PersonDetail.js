@@ -262,7 +262,7 @@ export default function PersonDetail({ person }) {
                     <Link
                       key={`${w.mediaType}-${w.id}`}
                       href={href}
-                      className="group flex flex-col justify-between rounded-xl overflow-hidden bg-zinc-900/90 border border-zinc-800 hover:border-red-500/60 transition duration-200 hover:scale-105"
+                      className="tv-card group flex flex-col justify-between rounded-xl overflow-hidden bg-zinc-900/90 border border-zinc-800 hover:border-red-500/60 transition duration-200 hover:scale-[1.03] outline-none"
                     >
                       <div className="aspect-[4/6] relative bg-zinc-950 overflow-hidden">
                         <Image
@@ -346,7 +346,7 @@ export default function PersonDetail({ person }) {
                     <Link
                       key={`${c.mediaType}-${c.id}-${idx}`}
                       href={href}
-                      className="flex items-center justify-between p-3 rounded-xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-zinc-800/60 hover:border-zinc-700 transition group"
+                      className="tv-focusable flex items-center justify-between p-3 rounded-xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-zinc-800/60 hover:border-zinc-700 transition group outline-none"
                     >
                       <div className="flex items-center gap-3">
                         <span className="text-xs font-mono text-zinc-500 w-12 text-right">

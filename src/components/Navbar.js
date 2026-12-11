@@ -57,14 +57,23 @@ export default function Navbar({ onSearch }) {
 
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if ((e.key === "Escape" || e.keyCode === 27 || e.keyCode === 4) && mobileMenuOpen) {
+      const isBack =
+        e.key === "Escape" || e.key === "GoBack" || e.keyCode === 27 || e.keyCode === 4;
+      if (!isBack) return;
+
+      if (mobileMenuOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setMobileMenuOpen(false);
+      } else if (showSearch) {
+        e.preventDefault();
+        e.stopPropagation();
+        setShowSearch(false);
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [mobileMenuOpen]);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen, showSearch]);
 
   const isUserAdmin =
     currentUser?.role === "admin" || currentUser?.role === "superadmin";

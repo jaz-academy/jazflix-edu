@@ -219,7 +219,7 @@ export default function PeopleExplorer({
             <Link
               key={p.id}
               href={`/people/${p.id}`}
-              className="group flex flex-col justify-between rounded-2xl overflow-hidden bg-zinc-900/90 border border-zinc-800/80 hover:border-red-500/60 transition-all duration-300 hover:scale-105 shadow-xl"
+              className="tv-card group flex flex-col justify-between rounded-2xl overflow-hidden bg-zinc-900/90 border border-zinc-800/80 hover:border-red-500/60 transition-all duration-200 hover:scale-[1.03] shadow-xl outline-none"
             >
               {/* Profile Photo Box */}
               <div className="aspect-[3/4] relative bg-zinc-950 overflow-hidden">

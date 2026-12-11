@@ -90,7 +90,7 @@ body {
    Google TV & Android TV 10-Foot UI Optimizations
    ========================================================================== */
 
-/* 1. Fokus Visual Kontras Tinggi & Hover Effect Mirroring untuk Remote D-Pad (Kartu Film) */
+/* 1. Fokus Visual Kontras Tinggi & Hover Effect Mirroring untuk Remote D-Pad (Kartu Film & Tombol) */
 .tv-card:focus,
 .tv-card:focus-visible,
 a[href*="/movie/"]:focus,
@@ -108,7 +108,20 @@ a[href*="/tv/"]:focus-visible,
   transform: scale(1.03) !important; /* Zoom diperkecil halus (3%) */
   transition: transform 0.15s ease-out, box-shadow 0.15s ease-out !important;
   z-index: 50 !important;
+}
+
+.tv-card:focus:not(.absolute):not(.fixed),
+.tv-focused:not(nav *):not(.absolute):not(.fixed),
+.tv-focusable:focus:not(nav *):not(.absolute):not(.fixed) {
   position: relative !important;
+}
+
+/* Jangan zoom horizontal pada scrubber bar fullscreen agar tidak melebar keluar layar TV */
+[data-tv-scrubber="true"]:focus,
+[data-tv-scrubber="true"].tv-focused {
+  transform: none !important;
+  outline: 2px solid #e50914 !important;
+  outline-offset: 3px !important;
 }
 
 /* 2. Terapkan Semua Efek Hover Gambar saat Card Dipilih via Remote */

@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -36,6 +36,32 @@ export default function TvWatchPlayer({
   const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [playerMode, setPlayerMode] = useState("clean");
+  const drawerToggleBtnRef = useRef(null);
+  const drawerListRef = useRef(null);
+
+  // Fokus otomatis ke episode aktif saat drawer dibuka & tangani tombol Back untuk menutup drawer
+  useEffect(() => {
+    if (drawerOpen && drawerListRef.current) {
+      const currentBtn =
+        drawerListRef.current.querySelector('[data-current="true"]') ||
+        drawerListRef.current.querySelector("button");
+      requestAnimationFrame(() => currentBtn?.focus());
+    }
+
+    const handleKeyDown = (e) => {
+      const isBack =
+        e.key === "Escape" || e.key === "GoBack" || e.keyCode === 27 || e.keyCode === 4;
+      if (isBack && drawerOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDrawerOpen(false);
+        requestAnimationFrame(() => drawerToggleBtnRef.current?.focus());
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [drawerOpen]);
 
   const isDrive =
     embedUrl &&
@@ -69,7 +95,7 @@ export default function TvWatchPlayer({
         <div className="flex items-center gap-3">
           <Link
             href={`/tv/${tv.id}`}
-            className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition"
+            className="tv-focusable px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition outline-none"
           >
             <i className="fa-solid fa-arrow-left" />
             <span>Kembali ke Detail</span>
@@ -88,8 +114,9 @@ export default function TvWatchPlayer({
         <div className="flex items-center gap-2">
           {isDrive && (
             <button
+              type="button"
               onClick={() => setPlayerMode(playerMode === "clean" ? "embed" : "clean")}
-              className="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+              className="tv-focusable px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer outline-none"
               title="Ganti Mode Pemutar"
             >
               <i
@@ -105,8 +132,10 @@ export default function TvWatchPlayer({
             </button>
           )}
           <button
+            ref={drawerToggleBtnRef}
+            type="button"
             onClick={() => setDrawerOpen(!drawerOpen)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer ${
+            className={`tv-focusable px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-2 transition cursor-pointer outline-none ${
               drawerOpen
                 ? "bg-red-600 text-white"
                 : "bg-zinc-800 hover:bg-zinc-700 text-zinc-300"
@@ -139,6 +168,7 @@ export default function TvWatchPlayer({
             ) : (
               <iframe
                 src={embedUrl}
+                tabIndex={-1}
                 className="w-full h-full"
                 allow="autoplay; fullscreen"
                 allowFullScreen
@@ -149,6 +179,7 @@ export default function TvWatchPlayer({
             <div className="w-full h-full flex flex-col">
               <iframe
                 src={`https://www.youtube.com/embed/${youTubeId}?autoplay=1&controls=1`}
+                tabIndex={-1}
                 className="w-full h-full"
                 allow="autoplay; fullscreen"
                 allowFullScreen
@@ -185,21 +216,28 @@ export default function TvWatchPlayer({
                 <p className="text-[11px] text-zinc-400">{seasonEpisodes.length} Episode Tersedia</p>
               </div>
               <button
-                onClick={() => setDrawerOpen(false)}
-                className="text-zinc-400 hover:text-white p-1"
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  requestAnimationFrame(() => drawerToggleBtnRef.current?.focus());
+                }}
+                aria-label="Tutup daftar episode"
+                className="tv-focusable text-zinc-400 hover:text-white p-1.5 rounded-lg outline-none"
               >
                 <i className="fa-solid fa-xmark text-lg" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
+            <div ref={drawerListRef} className="flex-1 overflow-y-auto p-3 space-y-2">
               {seasonEpisodes.map((ep) => {
                 const isCurrent = ep.episodeNumber === currentEpisode.episodeNumber;
                 return (
-                  <div
+                  <button
                     key={ep.id}
+                    type="button"
+                    data-current={isCurrent ? "true" : "false"}
                     onClick={() => goToEpisode(ep.episodeNumber)}
-                    className={`p-2.5 rounded-xl cursor-pointer flex gap-3 transition ${
+                    className={`tv-focusable w-full text-left p-2.5 rounded-xl cursor-pointer flex gap-3 transition outline-none ${
                       isCurrent
                         ? "bg-red-600/20 border border-red-500/50"
                         : "bg-zinc-900/60 hover:bg-zinc-800/80 border border-transparent"
@@ -237,7 +275,7 @@ export default function TvWatchPlayer({
                         {ep.overview || "Episode " + ep.episodeNumber}
                       </p>
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -248,9 +286,10 @@ export default function TvWatchPlayer({
       {/* Bottom Episode Navigation Bar */}
       <footer className="h-14 bg-black/90 border-t border-zinc-800 px-4 flex items-center justify-between z-40">
         <button
+          type="button"
           onClick={() => hasPrev && goToEpisode(currentEpisodeNumber - 1)}
           disabled={!hasPrev}
-          className="px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-zinc-300 hover:text-white transition flex items-center gap-2 cursor-pointer"
+          className="tv-focusable px-4 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-zinc-300 hover:text-white transition flex items-center gap-2 cursor-pointer outline-none"
         >
           <i className="fa-solid fa-backward-step" />
           <span className="hidden sm:inline">Episode Sebelumnya</span>
@@ -266,9 +305,10 @@ export default function TvWatchPlayer({
         </div>
 
         <button
+          type="button"
           onClick={() => hasNext && goToEpisode(currentEpisodeNumber + 1)}
           disabled={!hasNext}
-          className="px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white transition flex items-center gap-2 cursor-pointer shadow-md shadow-red-900/30"
+          className="tv-focusable px-4 py-1.5 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-semibold text-white transition flex items-center gap-2 cursor-pointer shadow-md shadow-red-900/30 outline-none"
         >
           <span className="hidden sm:inline">Episode Selanjutnya</span>
           <i className="fa-solid fa-forward-step" />
